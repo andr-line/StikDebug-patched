@@ -1,0 +1,58 @@
+name: Publish StikDebug 3.4.0 to SideStore
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-sidestore.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-sidestore
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Download the successful, logging-only build
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 51872102855
+          name: StikDebug-3.4.0-logging.ipa
+          path: dist
+      - name: Validate IPA and generate source metadata
+        run: python3 scripts/publish_source.py
+      - name: Publish stable release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v3.4.0-logging-r1
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/StikDebug-3.4.0-logging.ipa --clobber
+          else
+            gh release create "$tag" dist/StikDebug-3.4.0-logging.ipa \
+              --target f51c5aa1b78c1908ad4d7e3734781701f86fed25 \
+              --title "StikDebug 3.4.0 – Logging patch r1" \
+              --notes-file dist/release-notes.md
+          fi
+      - name: Publish SideStore source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add source.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish StikDebug 3.4.0 logging patch SideStore source"
+            git push origin HEAD:main
+          fi
