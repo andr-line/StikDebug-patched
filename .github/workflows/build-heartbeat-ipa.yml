@@ -1,19 +1,37 @@
-name: Build StikDebug 3.4.0 heartbeat test revision
+name: Build and publish patched StikDebug
 
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/build-heartbeat-ipa.yml']
+    paths:
+      - '.github/workflows/build-heartbeat-ipa.yml'
+      - 'patches/**'
+      - 'tests/**'
+      - 'scripts/sync_sidestore.py'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: patched-stikdebug-publishing
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: xcode-27
     timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
     steps:
+      - name: Assign monotonically increasing SideStore version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "version=3.4.$((GITHUB_RUN_NUMBER - 1))" >> "$GITHUB_OUTPUT"
+          echo "build=$((GITHUB_RUN_NUMBER + 1))" >> "$GITHUB_OUTPUT"
       - name: Checkout build kit
         uses: actions/checkout@v6
         with:
@@ -50,6 +68,9 @@ jobs:
             upstream/StikDebug/Core/LogManager.swift tests/main.swift -o "$RUNNER_TEMP/log-tests"
           "$RUNNER_TEMP/log-tests"
       - name: Compile unsigned device archive
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          APP_BUILD: ${{ steps.version.outputs.build }}
         working-directory: upstream
         shell: bash
         run: |
@@ -67,16 +88,22 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             SWIFT_OPTIMIZATION_LEVEL="-Onone" \
-            CURRENT_PROJECT_VERSION=2 \
+            MARKETING_VERSION="$APP_VERSION" \
+            CURRENT_PROJECT_VERSION="$APP_BUILD" \
             IPHONEOS_DEPLOYMENT_TARGET=17.4
       - name: Verify and package IPA for SideStore
         id: package
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          APP_BUILD: ${{ steps.version.outputs.build }}
         shell: bash
         run: |
           set -euo pipefail
           app=upstream/build/StikDebug.xcarchive/Products/Applications/StikDebug.app
           test -d "$app"
           test -f "$app/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "$APP_VERSION"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "$APP_BUILD"
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
           test -f "$app/$executable"
           xcrun lipo -verify_arch arm64 "$app/$executable"
@@ -97,59 +124,77 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  publish-test-release:
+  publish:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: write
+    env:
+      APP_VERSION: ${{ needs.build.outputs.version }}
+      APP_BUILD: ${{ needs.build.outputs.build }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v6
         with:
-          persist-credentials: false
+          ref: main
       - uses: actions/download-artifact@v8
         with:
           name: StikDebug-3.4.0-logging-heartbeat.ipa
           path: dist
-      - name: Verify IPA and create test release notes
+      - name: Verify and publish immutable release
         shell: bash
         run: |
           set -euo pipefail
+          tag="v$APP_VERSION-patched"
+          ipa=dist/StikDebug-3.4.0-logging-heartbeat.ipa
           python3 - <<'PY'
-          import hashlib, plistlib, zipfile
+          import hashlib, os, plistlib, zipfile
           from pathlib import Path
           p = Path("dist/StikDebug-3.4.0-logging-heartbeat.ipa")
           with zipfile.ZipFile(p) as z:
               assert z.testzip() is None
               i = plistlib.loads(z.read("Payload/StikDebug.app/Info.plist"))
               assert i["CFBundleIdentifier"] == "com.stik.stikdebug"
-              assert i["CFBundleShortVersionString"] == "3.4.0"
-          checksum = hashlib.sha256(p.read_bytes()).hexdigest()
-          notes = f"""Unofficial experimental revision 2 of upstream StikDebug 3.4.0 (commit a70698f).
+              assert i["CFBundleShortVersionString"] == os.environ["APP_VERSION"]
+              assert str(i["CFBundleVersion"]) == os.environ["APP_BUILD"]
+          notes = f"""Unofficial StikDebug patch, based on upstream version 3.4.0 (commit a70698f).
 
-          Retains the bounded and batched logger from revision 1 and adds a 250 ms wait after failed heartbeat receive/send calls to prevent rapid retries on closed connections. Normal successful heartbeat processing is unchanged.
+          SideStore version {i['CFBundleShortVersionString']} (build {i['CFBundleVersion']}); this is not a new official upstream release.
 
-          Revision 1 was reported stable in a one-hour Madeira session on a physical iPad; revision 2 is not yet device-tested. Logging regression tests and the unsigned device build passed. The original stable SideStore source and release remain unchanged.
+          Bounded and batched logging prevents CPU and memory overload observed during Madeira JIT. Adds 250 ms backoff on failed heartbeats to reduce rapid retries on a closed channel. The logging-only revision was reported stable for one hour on iPad; the heartbeat backoff still needs on-device testing.
 
-          Bundle version: {i['CFBundleVersion']}
+          Native logging tests passed; unsigned IPA built for sideloading.
 
-          SHA-256: {checksum}
+          SHA-256: {hashlib.sha256(p.read_bytes()).hexdigest()}
           """
           Path("dist/release-notes.md").write_text(notes)
-          print(notes)
           PY
-      - name: Publish separate experimental release
-        env:
-          GH_TOKEN: ${{ github.token }}
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release already exists; preserving its original binary."
+          else
+            gh release create "$tag" "$ipa" --target "$GITHUB_SHA" --prerelease \
+              --title "StikDebug $APP_VERSION (patched 3.4.0 upstream)" \
+              --notes-file dist/release-notes.md
+          fi
+      - name: Download and validate the actual published asset
         shell: bash
         run: |
           set -euo pipefail
-          tag=v3.4.0-logging-r2
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release already exists; preserving published binary."
-          else
-            gh release create "$tag" dist/StikDebug-3.4.0-logging-heartbeat.ipa \
-              --target "$GITHUB_SHA" --prerelease \
-              --title "StikDebug 3.4.0 – Logging + heartbeat patch r2 (experimental)" \
-              --notes-file dist/release-notes.md
+          tag="v$APP_VERSION-patched"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > dist/release.json
+          gh release download "$tag" --pattern 'StikDebug-3.4.0-logging-heartbeat.ipa' --dir published
+          python3 scripts/sync_sidestore.py --release dist/release.json \
+            --ipa published/StikDebug-3.4.0-logging-heartbeat.ipa \
+            --version "$APP_VERSION" --build "$APP_BUILD" --repository "$GITHUB_REPOSITORY"
+      - name: Commit SideStore update
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add source.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Publish StikDebug $APP_VERSION ($APP_BUILD) to SideStore"
+            git push origin HEAD:main
           fi
