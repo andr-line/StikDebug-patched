@@ -67,6 +67,18 @@ source = {
     }],
     "news": [],
 }
-Path("source.json").write_text(json.dumps(source, indent=2) + "\n")
+# The bootstrap workflow must never reset a populated source on rerun.
+source_path = Path("source.json")
+if source_path.exists():
+    existing = json.loads(source_path.read_text())
+    if existing.get("identifier") != source["identifier"]:
+        raise ValueError("Unexpected existing source identifier")
+    if not any(v["version"] == version and v["buildVersion"] == build
+               for app in existing["apps"] if app["bundleIdentifier"] == info["CFBundleIdentifier"]
+               for v in app["versions"]):
+        raise ValueError("Existing source does not contain bootstrap release; refusing to overwrite")
+    print("Existing source preserved.")
+else:
+    source_path.write_text(json.dumps(source, indent=2) + "\n")
 Path("dist/release-notes.md").write_text(description + "\n\n" + release_notes + "\n\nSHA-256: `" + expected + "`\n")
 print(f"Validated {info['CFBundleIdentifier']} version {version} ({build}), {entry['size']} bytes.")
