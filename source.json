@@ -3,17 +3,26 @@
   "identifier": "io.github.andr-line.stikdebug-patched",
   "sourceURL": "https://raw.githubusercontent.com/andr-line/StikDebug-patched/main/source.json",
   "subtitle": "StikDebug 3.4.0 native logging fix",
-  "description": "Unofficial patch of StikDebug 3.4.0 (upstream commit a70698f). Created to address excessive CPU and memory use when enabling JIT for Madeira on iPadOS. Crash diagnostics identified native LogManager.addLog and logs.modify as hotspots; iPadOS terminated StikDebug for excessive CPU use, interrupting the debugger session. This build bounds retained logs and pending work, batches UI updates, applies backpressure, and offers optional Quiet Live Logs to suppress routine entries. Debugger and JIT protocol behavior are unchanged by the logging patch. Native logging regression tests passed, but the fix is not yet verified on a physical device. The experimental heartbeat backoff is not included.",
+  "description": "Unofficial patches of upstream StikDebug 3.4.0 (commit a70698f). Created to address excessive CPU and memory use while enabling Madeira JIT: crash diagnostics identified LogManager.addLog and logs.modify as hotspots. Revision 1 bounds and batches native logging, applies backpressure and offers optional Quiet Live Logs; one hour of stable gameplay was reported on a physical iPad. Newer builds also wait 250 ms after failed heartbeat calls to reduce rapid retries on closed connections. The heartbeat fix is experimental until tested on a physical device. SideStore-facing version numbers increment independently of the original upstream version. Previous releases remain available in the version history.",
   "iconURL": "https://raw.githubusercontent.com/StikDebug/StikDebug/a70698fb4d720c8dfcbe98b444e28ebfb8fe2b36/assets/StikDebug_Rounded_Corners.png",
   "apps": [
     {
       "name": "StikDebug (Logging Patch)",
       "bundleIdentifier": "com.stik.stikdebug",
       "developerName": "StikDebug contributors / andr-line",
-      "subtitle": "Unofficial logging stability patch",
-      "localizedDescription": "Unofficial patch of StikDebug 3.4.0 (upstream commit a70698f). Created to address excessive CPU and memory use when enabling JIT for Madeira on iPadOS. Crash diagnostics identified native LogManager.addLog and logs.modify as hotspots; iPadOS terminated StikDebug for excessive CPU use, interrupting the debugger session. This build bounds retained logs and pending work, batches UI updates, applies backpressure, and offers optional Quiet Live Logs to suppress routine entries. Debugger and JIT protocol behavior are unchanged by the logging patch. Native logging regression tests passed, but the fix is not yet verified on a physical device. The experimental heartbeat backoff is not included.",
+      "subtitle": "Unofficial StikDebug 3.4.0 stability patches",
+      "localizedDescription": "Unofficial patches of upstream StikDebug 3.4.0 (commit a70698f). Created to address excessive CPU and memory use while enabling Madeira JIT: crash diagnostics identified LogManager.addLog and logs.modify as hotspots. Revision 1 bounds and batches native logging, applies backpressure and offers optional Quiet Live Logs; one hour of stable gameplay was reported on a physical iPad. Newer builds also wait 250 ms after failed heartbeat calls to reduce rapid retries on closed connections. The heartbeat fix is experimental until tested on a physical device. SideStore-facing version numbers increment independently of the original upstream version. Previous releases remain available in the version history.",
       "iconURL": "https://raw.githubusercontent.com/StikDebug/StikDebug/a70698fb4d720c8dfcbe98b444e28ebfb8fe2b36/assets/StikDebug_Rounded_Corners.png",
       "versions": [
+        {
+          "version": "3.4.1",
+          "buildVersion": "3",
+          "date": "2026-12-26T02:43:06Z",
+          "localizedDescription": "Unofficial StikDebug patch, based on upstream version 3.4.0 (commit a70698f).\n\nSideStore version 3.4.1 (build 3); this is not a new official upstream release.\n\nBounded and batched logging prevents CPU and memory overload observed during Madeira JIT. Adds 250 ms backoff on failed heartbeats to reduce rapid retries on a closed channel. The logging-only revision was reported stable for one hour on iPad; the heartbeat backoff still needs on-device testing.\n\nNative logging tests passed; unsigned IPA built for sideloading.\n\nSHA-256: 828a19cf25955729faa6976b401ae7487d69b0d35c434fedceff15cb42a4e879",
+          "downloadURL": "https://github.com/andr-line/StikDebug-patched/releases/download/v3.4.1-patched/StikDebug-3.4.0-logging-heartbeat.ipa",
+          "size": 17407609,
+          "minOSVersion": "17.4"
+        },
         {
           "version": "3.4.0",
           "buildVersion": "1",
@@ -24,11 +33,11 @@
           "minOSVersion": "17.4"
         }
       ],
-      "version": "3.4.0",
-      "versionDate": "2026-12-26T00:45:25Z",
-      "versionDescription": "Logging patch r1 for upstream StikDebug 3.4.0. Bounded and batched native logging with backpressure and optional Quiet Live Logs. Addresses the CPU and memory overload observed during Madeira JIT sessions. Unsigned IPA for sideloading; native regression tests passed; device validation pending.",
-      "downloadURL": "https://github.com/andr-line/StikDebug-patched/releases/download/v3.4.0-logging-r1/StikDebug-3.4.0-logging.ipa",
-      "size": 17407381
+      "version": "3.4.1",
+      "versionDate": "2026-12-26T02:43:06Z",
+      "versionDescription": "Unofficial StikDebug patch, based on upstream version 3.4.0 (commit a70698f).\n\nSideStore version 3.4.1 (build 3); this is not a new official upstream release.\n\nBounded and batched logging prevents CPU and memory overload observed during Madeira JIT. Adds 250 ms backoff on failed heartbeats to reduce rapid retries on a closed channel. The logging-only revision was reported stable for one hour on iPad; the heartbeat backoff still needs on-device testing.\n\nNative logging tests passed; unsigned IPA built for sideloading.\n\nSHA-256: 828a19cf25955729faa6976b401ae7487d69b0d35c434fedceff15cb42a4e879",
+      "downloadURL": "https://github.com/andr-line/StikDebug-patched/releases/download/v3.4.1-patched/StikDebug-3.4.0-logging-heartbeat.ipa",
+      "size": 17407609
     }
   ],
   "news": []
