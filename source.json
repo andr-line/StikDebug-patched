@@ -1,0 +1,35 @@
+{
+  "name": "andr-line StikDebug Patched",
+  "identifier": "io.github.andr-line.stikdebug-patched",
+  "sourceURL": "https://raw.githubusercontent.com/andr-line/StikDebug-patched/main/source.json",
+  "subtitle": "StikDebug 3.4.0 native logging fix",
+  "description": "Unofficial patch of StikDebug 3.4.0 (upstream commit a70698f). Created to address excessive CPU and memory use when enabling JIT for Madeira on iPadOS. Crash diagnostics identified native LogManager.addLog and logs.modify as hotspots; iPadOS terminated StikDebug for excessive CPU use, interrupting the debugger session. This build bounds retained logs and pending work, batches UI updates, applies backpressure, and offers optional Quiet Live Logs to suppress routine entries. Debugger and JIT protocol behavior are unchanged by the logging patch. Native logging regression tests passed, but the fix is not yet verified on a physical device. The experimental heartbeat backoff is not included.",
+  "iconURL": "https://raw.githubusercontent.com/StikDebug/StikDebug/a70698fb4d720c8dfcbe98b444e28ebfb8fe2b36/assets/StikDebug_Rounded_Corners.png",
+  "apps": [
+    {
+      "name": "StikDebug (Logging Patch)",
+      "bundleIdentifier": "com.stik.stikdebug",
+      "developerName": "StikDebug contributors / andr-line",
+      "subtitle": "Unofficial logging stability patch",
+      "localizedDescription": "Unofficial patch of StikDebug 3.4.0 (upstream commit a70698f). Created to address excessive CPU and memory use when enabling JIT for Madeira on iPadOS. Crash diagnostics identified native LogManager.addLog and logs.modify as hotspots; iPadOS terminated StikDebug for excessive CPU use, interrupting the debugger session. This build bounds retained logs and pending work, batches UI updates, applies backpressure, and offers optional Quiet Live Logs to suppress routine entries. Debugger and JIT protocol behavior are unchanged by the logging patch. Native logging regression tests passed, but the fix is not yet verified on a physical device. The experimental heartbeat backoff is not included.",
+      "iconURL": "https://raw.githubusercontent.com/StikDebug/StikDebug/a70698fb4d720c8dfcbe98b444e28ebfb8fe2b36/assets/StikDebug_Rounded_Corners.png",
+      "versions": [
+        {
+          "version": "3.4.0",
+          "buildVersion": "1",
+          "date": "2026-12-26T00:45:25Z",
+          "localizedDescription": "Logging patch r1 for upstream StikDebug 3.4.0. Bounded and batched native logging with backpressure and optional Quiet Live Logs. Addresses the CPU and memory overload observed during Madeira JIT sessions. Unsigned IPA for sideloading; native regression tests passed; device validation pending.",
+          "downloadURL": "https://github.com/andr-line/StikDebug-patched/releases/download/v3.4.0-logging-r1/StikDebug-3.4.0-logging.ipa",
+          "size": 17407381,
+          "minOSVersion": "17.4"
+        }
+      ],
+      "version": "3.4.0",
+      "versionDate": "2026-12-26T00:45:25Z",
+      "versionDescription": "Logging patch r1 for upstream StikDebug 3.4.0. Bounded and batched native logging with backpressure and optional Quiet Live Logs. Addresses the CPU and memory overload observed during Madeira JIT sessions. Unsigned IPA for sideloading; native regression tests passed; device validation pending.",
+      "downloadURL": "https://github.com/andr-line/StikDebug-patched/releases/download/v3.4.0-logging-r1/StikDebug-3.4.0-logging.ipa",
+      "size": 17407381
+    }
+  ],
+  "news": []
+}
