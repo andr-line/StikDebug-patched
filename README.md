@@ -1,4 +1,4 @@
-# StikDebug 3.4.0 — bounded logging test build
+# StikDebug 3.4.0 — logging and heartbeat stability patches
 
 This build kit is a patch overlay, not a complete copy of StikDebug or an IPA.
 It targets upstream release 3.4.0 exactly:
@@ -7,7 +7,33 @@ https://github.com/StikDebug/StikDebug/tree/a70698fb4d720c8dfcbe98b444e28ebfb8fe
 The source remains under the upstream license. Preserve its license and notices
 when redistributing a build.
 
-## Quick start: build without Xcode on your own machine
+## SideStore source and automatic updates
+
+Add this URL once in SideStore:
+
+    https://raw.githubusercontent.com/andr-line/StikDebug-patched/main/source.json
+
+The **Build and publish patched StikDebug** workflow runs automatically after
+changes to patches, regression tests, the catalogue updater, or the release
+workflow on main. It can also be started manually in GitHub Actions. A
+successful run tests and archives the IPA, publishes a versioned GitHub
+release, downloads and validates the published IPA, then commits the new
+version to source.json. Failed builds or mismatched metadata cannot update
+the catalogue. The releases are marked experimental while heartbeat backoff
+is untested on device. Previous catalogue versions and release assets remain
+available.
+
+The IPA marketing version increases with each new release run, starting at
+3.4.1, because SideStore may not detect changes to CFBundleVersion alone.
+These numbering changes are for the unofficial patched builds: the upstream
+source remains StikDebug 3.4.0. The bundle ID remains unchanged. The older
+logging-only workflow is retained for diagnostic builds; it does not update
+the catalogue.
+
+Revision 1 was reported stable for one hour of Madeira gameplay. The
+heartbeat-backoff variant is not yet tested on device.
+
+## Diagnostic build kit: build without Xcode on your own machine
 
 1. Create an empty GitHub repository (public or private). Check any Actions
    macOS runner minute quotas/billing before using the workflow.
@@ -42,7 +68,7 @@ The workflow fetches the exact upstream revision, validates and applies the
 patches, runs a Swift/Combine regression program, and archives/packages the
 device app using the upstream Debug configuration and Xcode 27.1 on the
 xcode-27 runner. No secrets or developer certificate are required for the
-unsigned IPA. SideStore performs signing. No release is automatically published.
+unsigned IPA. SideStore performs signing. This diagnostic workflow does not automatically publish a release.
 
 ## Test on device
 
@@ -96,7 +122,7 @@ mutates an @Published array for each one; its row cap is applied only AFTER
 that work reaches main. This patch targets this confirmed hot path. It does
 not establish which upstream producer emits the storm. The heartbeat
 worker immediately retries several failure paths, making it a plausible
-but unconfirmed producer. The optional second patch only adds backoff there.
+producer now corroborated by the repeated BrokenPipe heartbeat warnings seen on device. The optional second patch only adds backoff there.
 
 The separate native crash in getAppIcon / idevice transport was not fixed
 here; it may require a separate investigation of connection lifetimes.
@@ -107,10 +133,10 @@ Local validation: exact upstream LogManager blob SHA checked
 (6b9de52e44e551de91f4d3e2c5ff0faf2c1122b2); both patches checked/applied
 against downloaded release source, compared against intended modified files,
 and workflow YAML parsed. No Swift compiler or Xcode was available in the
-Linux workspace, so the native regression program and the full app build have
-NOT yet been executed. The workflow runs the native regression program first.
-Passing it is not proof of successful real-device JIT; on-device testing is
-required.
+Linux workspace. GitHub Actions subsequently passed the native logging regression
+program and full IPA builds for revision 1 and the first heartbeat-backoff
+variant. Revision 1 was reported stable in a one-hour Madeira session. The
+heartbeat patch still requires on-device testing.
 
 The regression program deliberately blocks the main queue while a 150,116-event
 concurrent burst is produced, verifies one publication, independent admission
