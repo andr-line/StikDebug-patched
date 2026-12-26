@@ -15,6 +15,8 @@ when redistributing a build.
    root of your repository, preserving the folders and the hidden .github
    folder. GitHub's browser editor can create nested paths by entering the
    full filename. Alternatively, use Git on your Mac as shown below.
+The initial upload (and subsequent changes to the workflow file on main) automatically starts a logging-only build. For additional manual builds:
+
 3. Open the repository's Actions tab. Enable Actions if GitHub asks you to.
 4. Select **Build StikDebug 3.4.0 logging fix** → **Run workflow**.
    Leave heartbeat_backoff unchecked for the first build.

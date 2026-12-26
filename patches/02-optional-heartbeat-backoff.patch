@@ -1,0 +1,26 @@
+--- a/StikDebug/Device/JITEnableContext.swift
++++ b/StikDebug/Device/JITEnableContext.swift
+@@ -703,6 +703,7 @@
+ 
+                     if description.contains("HeartbeatTimeout") {
+                         interval = Self.defaultInterval
++                        Thread.sleep(forTimeInterval: 0.25)
+                         continue
+                     }
+ 
+@@ -713,6 +714,7 @@
+ 
+                     log("Debug heartbeat warning: \(description)")
+                     interval = Self.defaultInterval
++                    Thread.sleep(forTimeInterval: 0.25)
+                     continue
+                 }
+ 
+@@ -722,6 +724,7 @@
+                     let heartbeatError = errorBuilder(ffiError, "Failed to reply to heartbeat")
+                     log("Debug heartbeat warning: \(heartbeatError.localizedDescription)")
+                     interval = Self.defaultInterval
++                    Thread.sleep(forTimeInterval: 0.25)
+                 }
+             }
+         }

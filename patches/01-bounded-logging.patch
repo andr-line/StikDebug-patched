@@ -1,0 +1,238 @@
+--- a/StikDebug/Core/LogManager.swift
++++ b/StikDebug/Core/LogManager.swift
+@@ -6,12 +6,13 @@
+ //
+ 
+ import Foundation
++import Combine
+ 
+-final class LogManager: ObservableObject {
++final class LogManager: ObservableObject, @unchecked Sendable {
+     static let shared = LogManager()
+ 
+-    @Published var logs: [LogEntry] = []
+-    @Published var errorCount: Int = 0
++    @Published private(set) var logs: [LogEntry] = []
++    @Published private(set) var errorCount: Int = 0
+ 
+     struct LogEntry: Identifiable, Sendable {
+         let id: UUID
+@@ -26,8 +27,8 @@
+             case warning = "WARNING"
+         }
+ 
+-        init(timestamp: Date, type: LogType, message: String) {
+-            self.id = UUID()
++        init(id: UUID = UUID(), timestamp: Date, type: LogType, message: String) {
++            self.id = id
+             self.timestamp = timestamp
+             self.type = type
+             self.message = message
+@@ -41,20 +42,123 @@
+         "Warning: ", "WARN: ", "WARNING: "
+     ]
+ 
++    // Producer-side admission control. No producer dispatches an individual
++    // main-thread closure. The retained store is independent of @Published.
++    static let suppressRoutineKey = "stikdebug.logging.suppressRoutine"
++    private static let historyLimit = 1000
++    private static let messageByteLimit = 2048
++    private static let routineBudget = 48
++    private static let priorityBudget = 16
++    private static let publishInterval: TimeInterval = 0.25
++
++    private let lock = NSLock()
++    private var retained: [LogEntry] = []
++    private var scheduled = false
++    private var routineAccepted = 0
++    private var warningAccepted = 0
++    private var errorAccepted = 0
++    private var dropped = 0
++    private var suppressRoutine = UserDefaults.standard.bool(forKey: LogManager.suppressRoutineKey)
++
+     private init() {
+         addInfoLog("StikDebug starting up")
+         addInfoLog("Initializing environment")
+     }
+ 
++    // Settings persists this preference; cache it under the producer lock
++    // to avoid reading UserDefaults for every log in a storm.
++    func setRoutineSuppression(_ enabled: Bool) {
++        lock.withLock { suppressRoutine = enabled }
++    }
++
++    private static func boundedMessage(_ message: String) -> String {
++        // Bound the work and retained payload even for very long log lines.
++        let prefix = String(decoding: message.utf8.prefix(messageByteLimit), as: UTF8.self)
++        return prefix
++    }
++
++    private static func boundedEntry(_ entry: LogEntry) -> LogEntry {
++        LogEntry(id: entry.id, timestamp: entry.timestamp, type: entry.type,
++                 message: boundedMessage(entry.message))
++    }
++
++    // Caller holds lock. One delayed flush maximum, irrespective of the
++    // number of log calls or how long the main thread is unavailable.
++    private func scheduleLocked() {
++        guard !scheduled else { return }
++        scheduled = true
++        DispatchQueue.main.asyncAfter(deadline: .now() + Self.publishInterval) { [weak self] in
++            self?.flush()
++        }
++    }
++
++    private func noteDropLocked() {
++        if dropped < Int.max { dropped += 1 }
++        scheduleLocked()
++    }
++
++    private func trimLocked(to limit: Int = LogManager.historyLimit) {
++        if retained.count > limit {
++            retained.removeFirst(retained.count - limit)
++        }
++    }
++
++    // Run on main. Release the producer lock before touching Combine so
++    // synchronous observers can safely log or clear without deadlocking.
++    private func flush() {
++        dispatchPrecondition(condition: .onQueue(.main))
++        let snapshot: [LogEntry] = lock.withLock {
++            if dropped > 0 {
++                retained.append(LogEntry(timestamp: Date(), type: .warning,
++                    message: "Log rate limit: dropped \(dropped) messages since the last update"))
++                trimLocked()
++            }
++            dropped = 0
++            routineAccepted = 0
++            warningAccepted = 0
++            errorAccepted = 0
++            scheduled = false
++            return retained
++        }
++        let errors = snapshot.reduce(0) { $0 + ($1.type == .error ? 1 : 0) }
++        logs = snapshot
++        if errorCount != errors { errorCount = errors }
++    }
++
+     func addLog(message: String, type: LogEntry.LogType) {
+-        let clean = Self.redundantPrefixes
+-            .first(where: { message.hasPrefix($0) })
+-            .map { String(message.dropFirst($0.count)) } ?? message
+-
+-        DispatchQueue.main.async {
+-            self.logs.append(LogEntry(timestamp: Date(), type: type, message: clean))
+-            if type == .error { self.errorCount += 1 }
+-            if self.logs.count > 1000 { self.logs.removeFirst(100) }
++        lock.withLock {
++            let priority = type == .error || type == .warning
++            if !priority && suppressRoutine { return }
++
++            // Separate budgets ensure even a warning flood cannot starve
++            // errors. Reset only when the consumer publishes a batch.
++            switch type {
++            case .error:
++                guard errorAccepted < Self.priorityBudget else {
++                    noteDropLocked()
++                    return
++                }
++                errorAccepted += 1
++            case .warning:
++                guard warningAccepted < Self.priorityBudget else {
++                    noteDropLocked()
++                    return
++                }
++                warningAccepted += 1
++            case .info, .debug:
++                guard routineAccepted < Self.routineBudget else {
++                    noteDropLocked()
++                    return
++                }
++                routineAccepted += 1
++            }
++            let bounded = Self.boundedMessage(message)
++            let clean = Self.redundantPrefixes
++                .first(where: { bounded.hasPrefix($0) })
++                .map { String(bounded.dropFirst($0.count)) } ?? bounded
++            retained.append(LogEntry(timestamp: Date(), type: type, message: clean))
++            trimLocked()
++            scheduleLocked()
+         }
+     }
+ 
+@@ -63,31 +167,32 @@
+     func addDebugLog(_ message: String)   { addLog(message: message, type: .debug) }
+     func addWarningLog(_ message: String) { addLog(message: message, type: .warning) }
+ 
++    // Console file imports keep their original replace/append semantics,
++    // with an additional hard cap and bounded individual payloads.
+     func setLogs(_ entries: [LogEntry]) {
+-        DispatchQueue.main.async {
+-            self.logs = entries
+-            self.errorCount = entries.filter { $0.type == .error }.count
++        lock.withLock {
++            retained = entries.suffix(Self.historyLimit).map(Self.boundedEntry)
++            scheduleLocked()
+         }
+     }
+ 
+     func appendLogs(_ entries: [LogEntry], maxTotal: Int = 1000) {
+-        DispatchQueue.main.async {
+-            self.logs.append(contentsOf: entries)
+-            self.errorCount += entries.filter { $0.type == .error }.count
+-            if self.logs.count > maxTotal {
+-                let excess = self.logs.count - maxTotal
+-                let removed = self.logs.prefix(excess)
+-                self.logs.removeFirst(excess)
+-                let removedErrors = removed.filter { $0.type == .error }.count
+-                self.errorCount = max(0, self.errorCount - removedErrors)
+-            }
++        lock.withLock {
++            let limit = min(max(maxTotal, 0), Self.historyLimit)
++            retained.append(contentsOf: entries.suffix(limit).map(Self.boundedEntry))
++            trimLocked(to: limit)
++            scheduleLocked()
+         }
+     }
+ 
+     func clearLogs() {
+-        DispatchQueue.main.async {
+-            self.logs.removeAll()
+-            self.errorCount = 0
++        lock.withLock {
++            retained.removeAll()
++            dropped = 0
++            // Do not reset admission budgets here; only the main flush may
++            // replenish them. This prevents repeated clear calls bypassing
++            // backpressure. The already scheduled flush will publish clear.
++            scheduleLocked()
+         }
+     }
+ }
+--- a/StikDebug/Views/SettingsView.swift
++++ b/StikDebug/Views/SettingsView.swift
+@@ -20,6 +20,7 @@
+     @AppStorage(UserDefaults.Keys.targetDeviceIP) private var targetDeviceIP = DeviceConnectionContext.defaultTargetIPAddress
+     @AppStorage(UserDefaults.Keys.remotePairingPort) private var remotePairingPortOverride = ""
+     @AppStorage(UserDefaults.Keys.mallocDebug) private var mallocDebug = false
++    @AppStorage(LogManager.suppressRoutineKey) private var suppressRoutineLogs = false
+ 
+     private enum ConnectionField: Hashable {
+         case address
+@@ -155,6 +156,16 @@
+                 }
+ 
+                 Section("Debugging") {
++                    Toggle(isOn: $suppressRoutineLogs) {
++                        VStack(alignment: .leading, spacing: 2) {
++                            Text("Quiet Live Logs")
++                            Text("Suppress routine live info and debug messages. Warnings and errors remain rate-limited.")
++                                .font(.caption).foregroundStyle(.secondary)
++                        }
++                    }
++                    .onChange(of: suppressRoutineLogs) { _, enabled in
++                        LogManager.shared.setRoutineSuppression(enabled)
++                    }
+                     Toggle(isOn: $mallocDebug) {
+                         VStack(alignment: .leading, spacing: 2) {
+                             Text("Malloc Debugging")
